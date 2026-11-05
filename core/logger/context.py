@@ -158,3 +158,4 @@ def purge_old_logs(retention_days: int = LoggerConfigs.retention_days) -> int:
     return removed
 
 main_logger = setup_logger("cockatoo.main", level=LEVEL.INFO, name_color=bcolors.cyan, file_name="cockatoo.log")
+request_logger = setup_logger("cockatoo.requests", level=LEVEL.INFO, name_color=bcolors.magenta, file_name="requests.log")

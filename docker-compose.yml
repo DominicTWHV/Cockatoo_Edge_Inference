@@ -1,0 +1,38 @@
+# docker compose --profile gpu up -d   (needs the nvidia container toolkit)
+# docker compose --profile cpu up -d
+
+x-inference: &inference
+  env_file: .env
+  ports:
+    - "8000:8000"  # keep in sync with ServerConfigs.bind
+  volumes:
+    - ./models:/app/models                    # model cache survives rebuilds
+    - ./logs:/app/logs
+    - ./core/registry:/app/core/registry:ro   # edit registry without rebuilding
+  restart: unless-stopped
+
+services:
+  inference-gpu:
+    <<: *inference
+    profiles: [gpu]
+    image: cockatoo-edge-inference:gpu
+    build:
+      context: .
+      args:
+        TARGET: gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  inference-cpu:
+    <<: *inference
+    profiles: [cpu]
+    image: cockatoo-edge-inference:cpu
+    build:
+      context: .
+      args:
+        TARGET: cpu

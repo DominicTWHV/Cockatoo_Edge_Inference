@@ -5,3 +5,5 @@
 test.py
 *.pem
 **.db
+/models
+/logs

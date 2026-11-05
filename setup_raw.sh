@@ -7,7 +7,7 @@ curl https://bootstrap.pypa.io/get-pip.py -o get-pip.py
 python3.12 get-pip.py
 rm get-pip.py
 
-mkdir logs
+mkdir -p logs
 
 if [ ! -d "venv" ]; then
     echo "Creating virtual environment..."
@@ -18,7 +18,7 @@ fi
 
 source venv/bin/activate
 
-pip install -r requirements.txt
+pip install -r requirements-cpu.txt  # or requirements-gpu.txt
 
 cp example.env .env
 #wait for env setup
