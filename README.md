@@ -5,7 +5,7 @@
 </h3>
 
 <p align="center">
-  Lightweight edge inference server for text moderation with sigmoid output
+  Lightweight edge inference server for text moderation with sigmoid and hybrid sigmoid + softmax heads
 </p>
 
 ## Configuration
@@ -24,11 +24,22 @@ The format is `<user>/<repo>` with an optional subfolder after it:
 
 | Value | Pulls | Runs on |
 | --- | --- | --- |
-| `DominicTWHV/Constellation-One-Text` | Files in the repo root | torch (`model.safetensors`) |
-| `DominicTWHV/Constellation-One-Text/onnx/base` | Files in `onnx/base` | onnxruntime, FP32 |
-| `DominicTWHV/Constellation-One-Text/onnx/8-bit` | Files in `onnx/8-bit` | onnxruntime, INT8 (smallest, but also a little lossy) |
+| `cockatoo-dev/Constellation-One-Text` | Files in the repo root | torch (`model.safetensors`) |
+| `cockatoo-dev/Constellation-One-Text/onnx/base` | Files in `onnx/base` | onnxruntime, FP32 |
+| `cockatoo-dev/Constellation-One-Text/onnx/8-bit` | Files in `onnx/8-bit` | onnxruntime, INT8 (smallest, but also a little lossy) |
+| `cockatoo-dev/Cherry-Cake-1213/model` | Files in `model` | torch (`model.safetensors`), hybrid head. Keep the `/model`, the repo root has no weights |
 
-Only the files directly inside the chosen folder are downloaded. Subfolders are skipped. The backend is picked from the weights file it finds. The same file also holds the default per-label thresholds, the max token length and the revision to pull.
+Only the files directly inside the chosen folder are downloaded. Subfolders are skipped. The backend is picked from the weights file it finds. The same file also holds the default per-label thresholds (keyed by `<user>/<repo>`), the max token length and the revision to pull.
+
+**Hybrid-head models**
+
+If the folder contains a `cmlw_meta.json`, the server reads these from it:
+
+- **Softmax groups** (`label_groups`): labels in a group compete, so exactly one is active. All other labels stay independent sigmoids.
+- **Thresholds**: the tuned per-label values. Entries for the same repo in `core/registry/model.py` win over them.
+- **Max token length** (`max_token_length`): replaces `max_length` from the registry.
+
+Models without this file are treated as plain sigmoid models.
 
 **Server and auth** (`core/registry/server.py`)
 
@@ -63,9 +74,9 @@ The model cache (`models/`) and logs (`logs/`) are mounted from the host, so res
 
 ```bash
 python3.12 -m venv venv
-source venv/bin/activate          # Windows: venv\Scripts\activate
-pip install -r requirements-cpu.txt   # or requirements-gpu.txt on an NVIDIA machine
-cp example.env .env               # then add your keys
+source venv/bin/activate # Windows: venv\Scripts\activate
+pip install -r requirements-cpu.txt # or requirements-gpu.txt on an NVIDIA machine
+cp example.env .env # then add your keys
 python main.py
 ```
 
@@ -161,15 +172,34 @@ curl -X POST http://localhost:8000/batch \
 }
 ```
 
+### Hybrid-head responses
+
+Models with softmax groups, such as Cherry Cake, return an extra `groups` field with the winning label of each group (shortened here):
+
+```json
+{
+  "text": "I will kill you, you worthless idiot",
+  "predictions": {"harassment": 1.0, "harassment_severity_0": 0.0, "harassment_severity_1": 0.0067, "harassment_severity_2": 0.3568, "harassment_severity_3": 0.6364, "threats": 0.9951},
+  "positive_labels": ["harassment", "threats", "unsafe"],
+  "top_label": "harassment",
+  "max_score": 1.0,
+  "groups": {"harassment_severity": "harassment_severity_3", "threats_severity": "threats_severity_2", "severity_overall": "severity_overall_3"}
+}
+```
+
+- `predictions` covers every label. Scores inside one group add up to 1.
+- `positive_labels`, `top_label` and `max_score` only consider the independent labels. Use them to decide whether a category applies, then read its severity from `groups`.
+- Grouped labels are picked by highest score, so `threshold` has no effect on them.
+
 ### Thresholds
 
 `threshold` is optional on both `/predict` and `/batch`, and only affects `positive_labels`:
 
 | Request | Effect |
 | --- | --- |
-| Omitted | Uses the per-label thresholds in `core/registry/model.py` |
+| Omitted | Uses the model's default per-label thresholds (see [Configuration](#configuration)) |
 | `"threshold": 0.3` | Uses 0.3 for every label |
-| `"threshold": {"toxicity": 0.9}` | Uses 0.9 for toxicity and the registry defaults for the rest |
+| `"threshold": {"toxicity": 0.9}` | Uses 0.9 for toxicity and the model's defaults for the rest |
 
 ### Errors
 
